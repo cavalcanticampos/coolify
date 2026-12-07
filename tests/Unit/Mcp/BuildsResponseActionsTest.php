@@ -63,12 +63,21 @@ test('unhealthy running application suggests logs and restart not start', functi
         ->and(toolsFrom($actions))->not->toContain('deploy');
 });
 
-test('stopped application suggests deploy and start not restart', function () {
+test('stopped application suggests deploy, start and logs not restart', function () {
     $actions = (new BuildsResponseActionsHarness)->applicationActions('app-uuid', 'exited');
 
-    expect(toolsFrom($actions))->toContain('deploy')
-        ->and(controlActionFrom($actions))->toBe('start')
-        ->and(toolsFrom($actions))->not->toContain('get_logs');
+    expect(toolsFrom($actions))->toContain('deploy', 'get_logs')
+        ->and(controlActionFrom($actions))->toBe('start');
+});
+
+test('crash-looping application suggests logs', function () {
+    $actions = (new BuildsResponseActionsHarness)->applicationActions('app-uuid', 'restarting:unknown');
+
+    expect(toolsFrom($actions))->toContain('get_logs');
+});
+
+test('application without a status does not suggest logs', function () {
+    expect(toolsFrom((new BuildsResponseActionsHarness)->applicationActions('app-uuid')))->not->toContain('get_logs');
 });
 
 test('healthy running database suggests logs and restart', function () {
@@ -86,11 +95,11 @@ test('unhealthy running database suggests logs and restart not start', function 
         ->and(collect($actions)->pluck('args.action')->filter()->all())->not->toContain('start');
 });
 
-test('stopped database suggests start not restart', function () {
+test('stopped database suggests start and logs not restart', function () {
     $actions = (new BuildsResponseActionsHarness)->databaseActions('db-uuid', 'exited');
 
     expect(controlActionFrom($actions))->toBe('start')
-        ->and(toolsFrom($actions))->not->toContain('get_logs');
+        ->and(toolsFrom($actions))->toContain('get_logs');
 });
 
 test('healthy running service suggests logs and restart', function () {
@@ -108,9 +117,9 @@ test('unhealthy running service suggests logs and restart not start', function (
         ->and(collect($actions)->pluck('args.action')->filter()->all())->not->toContain('start');
 });
 
-test('stopped service suggests start not restart', function () {
+test('stopped service suggests start and logs not restart', function () {
     $actions = (new BuildsResponseActionsHarness)->serviceActions('svc-uuid', 'exited:unhealthy');
 
     expect(controlActionFrom($actions))->toBe('start')
-        ->and(toolsFrom($actions))->not->toContain('get_logs');
+        ->and(toolsFrom($actions))->toContain('get_logs');
 });

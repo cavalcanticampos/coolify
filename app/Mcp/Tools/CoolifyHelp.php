@@ -78,7 +78,7 @@ class CoolifyHelp extends Tool
                 ['tool' => 'list_deployments', 'note' => 'application_uuid=... for the history.'],
                 ['tool' => 'get_deployment', 'note' => 'include_log_summary=true (needs read:sensitive).'],
                 ['tool' => 'list_env_keys', 'note' => 'Check for missing variables (names only).'],
-                ['tool' => 'get_logs', 'note' => 'Only if the container runs (needs read:sensitive).'],
+                ['tool' => 'get_logs', 'note' => 'Only if the container still exists, even restarting or exited (needs read:sensitive).'],
                 ['tool' => 'deploy', 'note' => 'Redeploy after the fix; force=true to rebuild.'],
             ],
         ],

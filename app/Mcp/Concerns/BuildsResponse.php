@@ -224,9 +224,12 @@ trait BuildsResponse
         ];
 
         $s = strtolower((string) $status);
-        // Match GetLogs/control: any running* status (including unhealthy) can fetch logs / restart / stop.
+        // Match GetLogs: crash-looping and stopped containers still have logs while they exist.
+        if (str($s)->startsWith(['running', 'restarting', 'exited', 'degraded'])) {
+            $actions[] = ['tool' => 'get_logs', 'args' => ['resource' => 'application', 'uuid' => $uuid], 'hint' => 'Container logs (container must exist)'];
+        }
+        // Match control: any running* status (including unhealthy) can restart / stop.
         if (str_starts_with($s, 'running')) {
-            $actions[] = ['tool' => 'get_logs', 'args' => ['resource' => 'application', 'uuid' => $uuid], 'hint' => 'Live container logs (requires running)'];
             $actions[] = ['tool' => 'control', 'args' => ['resource' => 'application', 'action' => 'restart', 'uuid' => $uuid], 'hint' => 'Restart (needs deploy ability)'];
             $actions[] = ['tool' => 'control', 'args' => ['resource' => 'application', 'action' => 'stop', 'uuid' => $uuid, 'confirm' => true], 'hint' => 'Stop (needs deploy + confirm)'];
         } else {
@@ -250,10 +253,13 @@ trait BuildsResponse
         ];
 
         $s = strtolower((string) $status);
+        // Match GetLogs: crash-looping and stopped containers still have logs while they exist.
+        if (str($s)->startsWith(['running', 'restarting', 'exited', 'degraded'])) {
+            $actions[] = ['tool' => 'get_logs', 'args' => ['resource' => 'database', 'uuid' => $uuid], 'hint' => 'Container logs (container must exist)'];
+        }
         // Control treats any status containing "running" as already started (including unhealthy).
-        // Suggest logs/restart for those; only non-running statuses get start.
+        // Suggest restart for those; only non-running statuses get start.
         if (str_starts_with($s, 'running')) {
-            $actions[] = ['tool' => 'get_logs', 'args' => ['resource' => 'database', 'uuid' => $uuid], 'hint' => 'Live logs if running'];
             $actions[] = ['tool' => 'control', 'args' => ['resource' => 'database', 'action' => 'restart', 'uuid' => $uuid], 'hint' => 'Restart (needs deploy ability)'];
         } else {
             $actions[] = ['tool' => 'control', 'args' => ['resource' => 'database', 'action' => 'start', 'uuid' => $uuid], 'hint' => 'Start (needs deploy ability)'];
@@ -277,10 +283,13 @@ trait BuildsResponse
         ];
 
         $s = strtolower((string) $status);
+        // Match GetLogs: crash-looping and stopped containers still have logs while they exist.
+        if (str_contains($s, 'running') || str($s)->startsWith(['restarting', 'exited', 'degraded'])) {
+            $actions[] = ['tool' => 'get_logs', 'args' => ['resource' => 'service', 'uuid' => $uuid], 'hint' => 'Container logs (container must exist)'];
+        }
         // Control treats any status containing "running" as already started (including unhealthy).
-        // Suggest logs/restart for those; only non-running statuses get start.
+        // Suggest restart for those; only non-running statuses get start.
         if (str_contains($s, 'running')) {
-            $actions[] = ['tool' => 'get_logs', 'args' => ['resource' => 'service', 'uuid' => $uuid], 'hint' => 'Live logs if running'];
             $actions[] = ['tool' => 'control', 'args' => ['resource' => 'service', 'action' => 'restart', 'uuid' => $uuid], 'hint' => 'Restart (needs deploy ability)'];
         } else {
             $actions[] = ['tool' => 'control', 'args' => ['resource' => 'service', 'action' => 'start', 'uuid' => $uuid], 'hint' => 'Start (needs deploy ability)'];

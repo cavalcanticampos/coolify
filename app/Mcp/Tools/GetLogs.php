@@ -8,6 +8,7 @@ use App\Mcp\Concerns\ResolvesResource;
 use App\Mcp\Concerns\ResolvesTeam;
 use App\Models\Application;
 use App\Models\EnvironmentVariable;
+use App\Models\Server;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
@@ -22,7 +23,7 @@ class GetLogs extends Tool
 {
     protected string $name = 'get_logs';
 
-    protected string $description = 'Fetch recent container logs for an application, database, service, or service child. Requires read:sensitive ability. Output is best-effort redacted (not a guarantee). Multi-container services require resource=service_application|service_database. Requires a running container on a reachable server. On failure returns structured reason + next_tools (DB-only follow-ups). Default 100 lines, max 500.';
+    protected string $description = 'Fetch recent container logs for an application, database, service, or service child. Requires read:sensitive ability. Output is best-effort redacted (not a guarantee). Multi-container services require resource=service_application|service_database. Works for running, restarting, or exited containers that still exist on a reachable server; an application whose container is gone returns not_running. On failure returns structured reason + next_tools (DB-only follow-ups). Default 100 lines, max 500.';
 
     use BuildsResponse;
     use ChecksTokenAbilities;
@@ -141,7 +142,7 @@ class GetLogs extends Tool
 
         // Prefer status-based failure (DB-only) before host reachability so agents
         // can continue with deploy history without needing a live SSH path.
-        if (is_string($status) && $status !== '' && ! str_starts_with(strtolower($status), 'running')) {
+        if (is_string($status) && $status !== '' && ! $this->containerMayExist($resource, $status)) {
             return $this->failurePayload(
                 reason: 'not_running',
                 message: 'Resource is not running; live container logs are unavailable.',
@@ -175,6 +176,24 @@ class GetLogs extends Tool
         }
 
         return null;
+    }
+
+    /**
+     * Docker keeps the logs of restarting and exited containers, so only a missing container rules logs out.
+     * Only applications track container presence; for other resources fetchLogs() checks the host.
+     */
+    private function containerMayExist(mixed $resource, string $status): bool
+    {
+        if (! $resource instanceof Application || $resource->container_present === true) {
+            return true;
+        }
+
+        return str($status)->lower()->startsWith(['running', 'restarting', 'degraded']);
+    }
+
+    private function containerExists(Server $server, string $container): bool
+    {
+        return is_array(getContainerStatus($server, $container, all_data: true));
     }
 
     /**
@@ -254,13 +273,9 @@ class GetLogs extends Tool
             }
             $containers = getCurrentApplicationContainerStatus($server, $resource);
             if ($containers->count() === 0) {
-                throw new \RuntimeException('Application has no running containers.');
+                throw new \RuntimeException('Application has no containers.');
             }
-            $container = $containers->first();
-            $status = getContainerStatus($server, $container['Names']);
-            if ($status !== 'running') {
-                throw new \RuntimeException('Application container is not running.');
-            }
+            $container = $containers->firstWhere('State', 'running') ?? $containers->first();
 
             return (string) getContainerLogs($server, $container['ID'], $lines, $showTimestamps);
         }
@@ -270,9 +285,8 @@ class GetLogs extends Tool
             if (! $server) {
                 throw new \RuntimeException('Database has no server destination.');
             }
-            $status = getContainerStatus($server, $resource->uuid);
-            if ($status !== 'running') {
-                throw new \RuntimeException('Database is not running.');
+            if (! $this->containerExists($server, $resource->uuid)) {
+                throw new \RuntimeException('Database container does not exist.');
             }
 
             return (string) getContainerLogs($server, $resource->uuid, $lines, $showTimestamps);
@@ -312,9 +326,8 @@ class GetLogs extends Tool
 
             $child = $apps->first() ?? $dbs->first();
             $containerName = $child->name.'-'.$resource->uuid;
-            $status = getContainerStatus($server, $containerName);
-            if ($status !== 'running') {
-                throw new \RuntimeException('Service container is not running.');
+            if (! $this->containerExists($server, $containerName)) {
+                throw new \RuntimeException('Service container does not exist.');
             }
 
             return (string) getContainerLogs($server, $containerName, $lines, $showTimestamps);
@@ -327,9 +340,8 @@ class GetLogs extends Tool
                 throw new \RuntimeException('Service child has no server.');
             }
             $containerName = $resource->name.'-'.$service->uuid;
-            $status = getContainerStatus($server, $containerName);
-            if ($status !== 'running') {
-                throw new \RuntimeException('Container is not running.');
+            if (! $this->containerExists($server, $containerName)) {
+                throw new \RuntimeException('Container does not exist.');
             }
 
             return (string) getContainerLogs($server, $containerName, $lines, $showTimestamps);
